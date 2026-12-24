@@ -63,11 +63,33 @@ $shots = @(
     @{ Args = '--demo --live 1';    Title = 'Live View';    File = '02-live-view.png' },
     @{ Args = '--demo --select 3';  Title = 'ScreenDeck v'; File = '03-monitor-selected.png' }
 )
+# Whole virtual screen, for diagnosing a window that didn't show up.
+function CaptureDesktop([string]$file) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+    $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    $g.Dispose(); $bmp.Dispose()
+}
+
+$crashLog = Join-Path $env:APPDATA 'ScreenDeck\crash.log'
 foreach ($s in $shots) {
     $p = Start-Process $exe -ArgumentList $s.Args -PassThru
-    Start-Sleep -Seconds 5
-    $h = [WinCap]::Find([uint32]$p.Id, $s.Title)
-    if ($h -eq [IntPtr]::Zero) { Stop-Process -Id $p.Id; throw "window '$($s.Title)' not found" }
+    # Wait for the window (a cold first start can take a while), then let previews render.
+    $h = [IntPtr]::Zero
+    for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero -and -not $p.HasExited; $i++) {
+        Start-Sleep -Milliseconds 500
+        $h = [WinCap]::Find([uint32]$p.Id, $s.Title)
+    }
+    if ($h -eq [IntPtr]::Zero) {
+        CaptureDesktop (Join-Path $out "failed-$($s.File)")
+        if (Test-Path $crashLog) { Copy-Item $crashLog (Join-Path $out 'crash.log'); Get-Content $crashLog | Write-Host }
+        $state = if ($p.HasExited) { "exited with code $($p.ExitCode)" } else { Stop-Process -Id $p.Id; 'still running' }
+        throw "window '$($s.Title)' not found for '$($s.Args)' (process $state)"
+    }
+    Start-Sleep -Seconds 3
     Capture $h (Join-Path $out $s.File)
     Stop-Process -Id $p.Id
 }
