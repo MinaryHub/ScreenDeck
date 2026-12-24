@@ -33,6 +33,19 @@ jobs:
         shell: pwsh
         run: ./installer/smoke-test.ps1 -OutDir "$env:RUNNER_TEMP/shots"
 
+      # Also print the images into the job log (base64, between markers), for tools that can read job logs
+      # but can't reach artifact storage.
+      - name: Screenshots to log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP/shots" -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object {
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            Write-Host "=====BEGIN $($_.Name)"
+            for ($i = 0; $i -lt $b64.Length; $i += 8000) { Write-Host $b64.Substring($i, [Math]::Min(8000, $b64.Length - $i)) }
+            Write-Host "=====END $($_.Name)"
+          }
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
