@@ -34,12 +34,26 @@ namespace ScreenDeck
                     Handle = m.h,
                     Index = i + 1,
                     DeviceName = m.mi.szDevice,
-                    StableId = GetMonitorDeviceId(m.mi.szDevice),
+                    StableId = CachedMonitorDeviceId(m.mi.szDevice),
                     Bounds = ToRect(m.mi.rcMonitor),
                     WorkArea = ToRect(m.mi.rcWork),
                     IsPrimary = (m.mi.dwFlags & MONITORINFOF_PRIMARY) != 0,
                 })
                 .ToList();
+        }
+
+        // GetMonitors runs every second; EnumDisplayDevices can take milliseconds per call (it asks the driver),
+        // so the IDs are kept until the display configuration changes. Used from the UI thread only.
+        private static readonly Dictionary<string, string> DeviceIdCache = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Forget cached monitor IDs; call when monitors were connected, disconnected or rearranged.</summary>
+        public static void ForgetMonitorIds() => DeviceIdCache.Clear();
+
+        private static string CachedMonitorDeviceId(string outputDevice)
+        {
+            if (!DeviceIdCache.TryGetValue(outputDevice, out string? id))
+                DeviceIdCache[outputDevice] = id = GetMonitorDeviceId(outputDevice);
+            return id;
         }
 
         /// <summary>

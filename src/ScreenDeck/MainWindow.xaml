@@ -9,37 +9,17 @@
         PreviewKeyDown="Window_PreviewKeyDown">
 
   <Window.Resources>
-    <Style x:Key="FlatButton" TargetType="Button">
-      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-      <Setter Property="Background" Value="{StaticResource PanelHi}"/>
-      <Setter Property="Padding" Value="14,6"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="6"
-                    BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="b" Property="BorderBrush" Value="{StaticResource Accent}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <Style x:Key="CardItem" TargetType="ListBoxItem">
       <Setter Property="Margin" Value="0,0,10,10"/>
       <Setter Property="Cursor" Value="SizeAll"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <EventSetter Event="MouseEnter" Handler="Card_MouseEnter"/>
       <EventSetter Event="MouseLeave" Handler="Card_MouseLeave"/>
       <EventSetter Event="MouseDoubleClick" Handler="Card_DoubleClick"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListBoxItem">
+            <!-- Border thickness changes with the state; padding compensates so the content never shifts. -->
             <Border x:Name="card" Width="280" Height="64" CornerRadius="8" Padding="12,8"
                     Background="{StaticResource PanelHi}" BorderBrush="{StaticResource Border}" BorderThickness="1">
               <ContentPresenter/>
@@ -47,10 +27,12 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="card" Property="BorderBrush" Value="{StaticResource FgDim}"/>
+                <Setter TargetName="card" Property="Background" Value="{StaticResource PanelHover}"/>
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="card" Property="BorderBrush" Value="{StaticResource Accent}"/>
                 <Setter TargetName="card" Property="BorderThickness" Value="2"/>
+                <Setter TargetName="card" Property="Padding" Value="11,7"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -59,7 +41,7 @@
     </Style>
 
     <DataTemplate DataType="{x:Type local:WindowInfo}">
-      <Grid>
+      <Grid ToolTip="{Binding Title}">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="40"/>
           <ColumnDefinition Width="*"/>
@@ -67,10 +49,10 @@
         <Image Source="{Binding Icon}" Width="32" Height="32" VerticalAlignment="Center" HorizontalAlignment="Left"
                RenderOptions.BitmapScalingMode="HighQuality"/>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                     ToolTip="{Binding Title}"/>
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-            <TextBlock Text="{Binding ProcessName}" Foreground="{StaticResource FgDim}" FontSize="12"/>
+            <TextBlock Text="{Binding ProcessName}" Foreground="{StaticResource FgDim}" FontSize="12"
+                       MaxWidth="150" TextTrimming="CharacterEllipsis"/>
             <TextBlock Text="{Binding StateText}" Foreground="{StaticResource Accent}" FontSize="12" Margin="8,0,0,0"/>
           </StackPanel>
         </StackPanel>
@@ -83,52 +65,90 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>
         <RowDefinition Height="3*" MinHeight="160"/>
-        <RowDefinition Height="8"/>
+        <RowDefinition Height="10"/>
         <RowDefinition Height="2*" MinHeight="120"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
 
-      <!-- Top bar -->
-      <DockPanel Grid.Row="0" Margin="20,14,20,6" LastChildFill="False">
-        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="ScreenDeck" FontSize="20" FontWeight="Bold"/>
-          <TextBlock x:Name="VersionText" Foreground="{StaticResource FgDim}" FontSize="12"
+      <!-- Top bar. The options move to a second line when the window is too narrow for one (TopBar_SizeChanged). -->
+      <Grid x:Name="TopBar" Grid.Row="0" Margin="20,12,20,8" SizeChanged="TopBar_SizeChanged">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel x:Name="TitleBlock" VerticalAlignment="Center" Margin="0,0,16,0">
+          <TextBlock x:Name="AppName" DockPanel.Dock="Left" Text="ScreenDeck" FontSize="20" FontWeight="Bold"/>
+          <TextBlock x:Name="VersionText" DockPanel.Dock="Left" Foreground="{StaticResource FgDim}" FontSize="12"
                      VerticalAlignment="Bottom" Margin="6,0,0,4"/>
-          <TextBlock Text="  Drag programs to the monitor you want" Foreground="{StaticResource FgDim}"
-                     VerticalAlignment="Bottom" Margin="4,0,0,3"/>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <CheckBox x:Name="MaximizeCheck" IsChecked="True" Foreground="{StaticResource Fg}"
-                    VerticalAlignment="Center" Margin="0,0,18,0" Checked="Option_Changed" Unchecked="Option_Changed"
-                    Content="Maximize after move"/>
-          <CheckBox x:Name="FadeCheck" IsChecked="True" Foreground="{StaticResource Fg}"
-                    VerticalAlignment="Center" Margin="0,0,8,0" Checked="Option_Changed" Unchecked="Option_Changed"
+          <TextBlock Text="Drag programs to the monitor you want" Foreground="{StaticResource FgDim}"
+                     VerticalAlignment="Bottom" Margin="14,0,0,3" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <StackPanel x:Name="OptionsBar" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <CheckBox x:Name="MaximizeCheck" IsChecked="True" Margin="0,0,18,0"
+                    Checked="Option_Changed" Unchecked="Option_Changed" Content="Maximize after move"
+                    ToolTip="Maximize the program on the monitor it moves to"/>
+          <CheckBox x:Name="FadeCheck" IsChecked="True" Margin="0,0,10,0"
+                    Checked="Option_Changed" Unchecked="Option_Changed"
                     Content="Fade out" ToolTip="Fade out the program on its old monitor when it moves"/>
           <Slider x:Name="FadeSlider" Width="90" VerticalAlignment="Center" Minimum="100" Maximum="3000"
                   Value="300" SmallChange="50" LargeChange="250" TickFrequency="50" IsSnapToTickEnabled="True"
                   ToolTip="Fade-out time (0.1–3 s)" ValueChanged="FadeSlider_ValueChanged"/>
-          <TextBlock x:Name="FadeText" Text="300 ms" Foreground="{StaticResource FgDim}" Width="54"
-                     VerticalAlignment="Center" Margin="6,0,18,0"/>
+          <TextBlock x:Name="FadeText" Text="300 ms" Foreground="{StaticResource FgDim}" Width="50"
+                     VerticalAlignment="Center" Margin="8,0,10,0"/>
+          <Border Width="1" Height="22" Background="{StaticResource Border}" Margin="0,0,16,0"/>
           <TextBlock Text="Control monitor" Foreground="{StaticResource FgDim}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-          <ComboBox x:Name="ControlCombo" Width="220" Margin="0,0,10,0" SelectionChanged="ControlCombo_SelectionChanged"/>
-          <Button Style="{StaticResource FlatButton}" Content="Refresh" Click="Refresh_Click"/>
+          <ComboBox x:Name="ControlCombo" Width="210" Margin="0,0,10,0" SelectionChanged="ControlCombo_SelectionChanged"
+                    ToolTip="The monitor ScreenDeck runs on"/>
+          <Button Click="Refresh_Click" ToolTip="Refresh monitors and programs (F5)" Padding="10,6">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+              <TextBlock Text="Refresh" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
-      </DockPanel>
+      </Grid>
 
       <!-- Monitor layout preview -->
-      <Border Grid.Row="1" Margin="20,6,20,0" Background="{StaticResource Panel}" CornerRadius="10" Padding="16">
+      <Border Grid.Row="1" Margin="20,0,20,0" Background="{StaticResource Panel}" CornerRadius="10" Padding="16">
         <Canvas x:Name="LayoutCanvas" ClipToBounds="True" SizeChanged="LayoutCanvas_SizeChanged"/>
       </Border>
 
-      <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS"/>
+      <!-- Resize handle between the two panels -->
+      <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeNS"
+                    ToolTip="Drag to resize">
+        <GridSplitter.Template>
+          <ControlTemplate TargetType="GridSplitter">
+            <Grid Background="Transparent">
+              <Border x:Name="Grip" Width="40" Height="4" CornerRadius="2" Background="{StaticResource Border}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Grip" Property="Background" Value="{StaticResource FgDim}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </GridSplitter.Template>
+      </GridSplitter>
 
       <!-- Windows on selected monitor -->
       <Border Grid.Row="3" Margin="20,0,20,0" Background="{StaticResource Panel}" CornerRadius="10" Padding="16,12,6,6">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="0,0,10,10">
-            <TextBlock x:Name="ListHeader" FontSize="15" FontWeight="SemiBold" Text="Select a monitor"/>
+            <TextBox x:Name="FilterBox" DockPanel.Dock="Right" Width="200" Height="30" Margin="12,0,0,0"
+                     Style="{StaticResource SearchBox}" Tag="Filter programs (Ctrl+F)"
+                     TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown"/>
+            <TextBlock x:Name="ListHeader" FontSize="15" FontWeight="SemiBold" Text="Select a monitor"
+                       VerticalAlignment="Center" DockPanel.Dock="Left"/>
             <TextBlock Text="Drag: move · Double-click: activate · Keys 1–9: move to monitor · Right-click: menu"
-                       Foreground="{StaticResource FgDim}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                       Foreground="{StaticResource FgDim}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" Margin="16,0,0,0"/>
           </DockPanel>
           <Grid>
             <ListBox x:Name="WindowList" Background="Transparent" BorderThickness="0"
@@ -146,14 +166,19 @@
                 <ContextMenu/>
               </ListBox.ContextMenu>
             </ListBox>
-            <TextBlock x:Name="EmptyText" Text="No programs running on this monitor"
-                       Foreground="{StaticResource FgDim}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Visibility="Collapsed"/>
+            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="Collapsed" IsHitTestVisible="False">
+              <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="28"
+                         Foreground="{StaticResource Border}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+              <TextBlock x:Name="EmptyText" Text="No programs running on this monitor"
+                         Foreground="{StaticResource FgDim}" HorizontalAlignment="Center"/>
+            </StackPanel>
           </Grid>
         </DockPanel>
       </Border>
 
-      <TextBlock x:Name="StatusText" Grid.Row="4" Margin="22,8,20,10" Foreground="{StaticResource FgDim}" Text="Ready"/>
+      <TextBlock x:Name="StatusText" Grid.Row="4" Margin="22,8,20,10" Foreground="{StaticResource FgDim}" Text="Ready"
+                 TextTrimming="CharacterEllipsis"/>
     </Grid>
 
     <!-- Drag ghost layer -->

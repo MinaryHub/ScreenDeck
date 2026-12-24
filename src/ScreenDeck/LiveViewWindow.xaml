@@ -1,39 +1,59 @@
 <Window x:Class="ScreenDeck.LiveViewWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="ScreenDeck Live View" Icon="ScreenDeck.ico" Width="1280" Height="760"
+        Title="ScreenDeck Live View" Icon="ScreenDeck.ico" Width="1280" Height="760" MinWidth="560" MinHeight="320"
         Background="{StaticResource Bg}" Foreground="{StaticResource Fg}"
         FontFamily="Segoe UI, Malgun Gothic" FontSize="13"
         ShowActivated="False" ShowInTaskbar="False">
 
   <DockPanel>
-    <!-- Toolbar -->
-    <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" Padding="14,8">
-      <DockPanel LastChildFill="False">
-        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock x:Name="MonitorText" FontSize="15" FontWeight="SemiBold"/>
-          <TextBlock x:Name="FpsText" Foreground="{StaticResource FgDim}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+    <!-- Toolbar: name, status and hint share the left part and trim; the controls on the right always fit. -->
+    <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" Padding="14,8"
+            BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Ellipse x:Name="LiveDot" Width="8" Height="8" Fill="#E5484D" VerticalAlignment="Center" Margin="0,1,8,0"
+                   ToolTip="Live"/>
+          <TextBlock x:Name="MonitorText" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                     MaxWidth="260" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <CheckBox x:Name="GpuCheck" Foreground="{StaticResource Fg}" VerticalAlignment="Center" Margin="0,0,16,0"
+        <TextBlock x:Name="FpsText" Grid.Column="1" Foreground="{StaticResource FgDim}" Margin="12,0,0,0"
+                   VerticalAlignment="Center" MaxWidth="420" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <TextBlock x:Name="HintText" Grid.Column="2" Foreground="{StaticResource FgDim}" VerticalAlignment="Center"
+                   Margin="20,0,16,0" TextTrimming="CharacterEllipsis" Opacity="0.8"
+                   Text="Click, drag and scroll to control that monitor · Typing goes to the program you click"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+          <CheckBox x:Name="GpuCheck" Margin="0,0,16,0"
                     Content="GPU capture" Checked="GpuCheck_Changed" Unchecked="GpuCheck_Changed"
                     ToolTip="Capture with DXGI Desktop Duplication: frames come from the GPU and only when the monitor changes. Falls back to the standard capture when unavailable."/>
-          <CheckBox x:Name="ControlCheck" IsChecked="True" Foreground="{StaticResource Fg}" VerticalAlignment="Center"
-                    Margin="0,0,16,0" Content="Mouse &amp; keyboard control"/>
-          <Button Content="Close" Click="Close_Click" Foreground="{StaticResource Fg}" Background="{StaticResource PanelHi}"
-                  BorderBrush="{StaticResource Border}" Padding="14,4" Cursor="Hand"/>
+          <CheckBox x:Name="ControlCheck" IsChecked="True" Margin="0,0,16,0" Content="Mouse &amp; keyboard control"
+                    Checked="ControlCheck_Changed" Unchecked="ControlCheck_Changed"
+                    ToolTip="Off: view only. Clicks on the view are not sent to the monitor."/>
+          <Button Click="Close_Click" Padding="12,5" ToolTip="Close the live view">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11" VerticalAlignment="Center"/>
+              <TextBlock Text="Close" Margin="6,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
-        <TextBlock x:Name="HintText" DockPanel.Dock="Right" Foreground="{StaticResource FgDim}" VerticalAlignment="Center"
-                   Margin="0,0,20,0"
-                   Text="Clicks, drags and scrolling go to that monitor · Type straight into the program you click"/>
-      </DockPanel>
+      </Grid>
     </Border>
 
     <!-- Live screen -->
     <Grid x:Name="Surface" Background="#0E1014" ClipToBounds="True">
-      <Image x:Name="Screen" Stretch="Uniform" RenderOptions.BitmapScalingMode="Linear"
+      <Image x:Name="Screen" Stretch="Uniform" RenderOptions.BitmapScalingMode="Linear" Cursor="Hand"
              MouseDown="Screen_MouseDown" MouseUp="Screen_MouseUp" MouseWheel="Screen_MouseWheel"/>
       <Canvas x:Name="Overlay" IsHitTestVisible="False"/>
+      <TextBlock x:Name="WaitingText" Text="Waiting for the first frame…" Foreground="{StaticResource FgDim}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
     </Grid>
   </DockPanel>
 </Window>

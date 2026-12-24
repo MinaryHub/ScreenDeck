@@ -32,6 +32,7 @@ namespace ScreenDeck
             public TextBlock Count = null!;
             public Border ControlBadge = null!;
             public Border DropHint = null!;
+            public Button LiveButton = null!;
         }
 
         /// <summary>Icon lookup result. A missing icon is retried after <see cref="IconRetry"/>, not on every refresh.</summary>
@@ -61,6 +62,15 @@ namespace ScreenDeck
         private WindowInfo? _dragCandidate;
         private Tile? _dropHoverTile;
         private LiveViewWindow? _liveView;
+        private DateTime _statusUntil;   // a message set by SetStatus stays until then, then the summary returns
+        private bool _optionsWrapped;
+
+        // Refresh rates: ScreenDeck in front vs. in the background (still visible, but not being used).
+        private static readonly TimeSpan WindowRefreshActive = TimeSpan.FromMilliseconds(1000);
+        private static readonly TimeSpan WindowRefreshIdle = TimeSpan.FromMilliseconds(2000);
+        private static readonly TimeSpan PreviewRefreshActive = TimeSpan.FromMilliseconds(1200);
+        private static readonly TimeSpan PreviewRefreshIdle = TimeSpan.FromMilliseconds(3000);
+        private static readonly TimeSpan StatusHold = TimeSpan.FromSeconds(8);
 
         public MainWindow()
         {
@@ -79,6 +89,17 @@ namespace ScreenDeck
             _captureTimer.Tick += async (_, _) => await CapturePreviewsAsync();
             _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _settings.Save(); };
             StateChanged += (_, _) => { if (!IsHidden) ResumeAfterHidden(); };
+            Activated += (_, _) =>
+            {
+                _windowTimer.Interval = WindowRefreshActive;
+                _captureTimer.Interval = PreviewRefreshActive;
+                if (!IsHidden) ResumeAfterHidden();   // show the current state at once, not after the next tick
+            };
+            Deactivated += (_, _) =>
+            {
+                _windowTimer.Interval = WindowRefreshIdle;
+                _captureTimer.Interval = PreviewRefreshIdle;
+            };
 
             SourceInitialized += (_, _) => OnSourceInitialized();
             Loaded += async (_, _) =>
@@ -134,6 +155,22 @@ namespace ScreenDeck
             _saveTimer.Start();
         }
 
+        /// <summary>Shows a message in the status line for a few seconds; then the monitor/program summary returns.</summary>
+        private void SetStatus(string text)
+        {
+            StatusText.Text = text;
+            StatusText.Foreground = (Brush)FindResource("Fg");
+            _statusUntil = DateTime.UtcNow + StatusHold;
+        }
+
+        private void UpdateIdleStatus()
+        {
+            if (DateTime.UtcNow < _statusUntil) return;
+            int n = _monitors.Count, p = _windows.Count;
+            StatusText.Text = $"{n} monitor{(n == 1 ? "" : "s")} · {p} program{(p == 1 ? "" : "s")}";
+            StatusText.Foreground = (Brush)FindResource("FgDim");
+        }
+
         private MonitorInfo? MonitorArg(string name)
         {
             var args = Environment.GetCommandLineArgs();
@@ -144,6 +181,7 @@ namespace ScreenDeck
 
         private void OnSourceInitialized()
         {
+            Native.UseDarkTitleBar(OwnHandle, 0x16181D);
             _monitors = LoadMonitors();
             if (DemoData.Enabled) { DemoData.SizeForScreenshot(this); return; }
             // Saved by stable ID; settings from older versions hold the \\.\DISPLAYn name.
@@ -154,7 +192,12 @@ namespace ScreenDeck
         }
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
-            Dispatcher.BeginInvoke(new Action(() => { _monitorSignature = ""; RefreshAll(); }));
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                WindowManager.ForgetMonitorIds();
+                _monitorSignature = "";
+                RefreshAll();
+            }));
 
         // ───────────────────────── Refresh ─────────────────────────
 
@@ -246,16 +289,25 @@ namespace ScreenDeck
 
             UpdateTiles();
             UpdateList();
+            UpdateIdleStatus();
         }
 
         private void UpdateList()
         {
             var mon = SelectedMonitor;
-            var newItems = mon == null ? new List<WindowInfo>() : _windows.Where(w => w.MonitorHandle == mon.Handle).ToList();
+            var onMonitor = mon == null ? new List<WindowInfo>() : _windows.Where(w => w.MonitorHandle == mon.Handle).ToList();
+            string filter = FilterBox.Text.Trim();
+            var newItems = filter.Length == 0 ? onMonitor : onMonitor.Where(w =>
+                w.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase) ||
+                w.ProcessName.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
 
             ListHeader.Text = mon == null ? "Select a monitor"
-                : $"Programs on {mon.DisplayName}  ({newItems.Count})";
-            EmptyText.Visibility = newItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                : filter.Length == 0 ? $"Programs on {mon.DisplayName}  ({onMonitor.Count})"
+                : $"Programs on {mon.DisplayName}  ({newItems.Count} of {onMonitor.Count})";
+            EmptyText.Text = mon == null ? "Select a monitor above"
+                : onMonitor.Count == 0 ? "No programs running on this monitor"
+                : $"No programs match \u201c{filter}\u201d";
+            EmptyPanel.Visibility = newItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             // Avoid flicker: only rebuild when something visible changed.
             bool same = newItems.Count == _items.Count && newItems.Zip(_items).All(p =>
@@ -355,12 +407,37 @@ namespace ScreenDeck
                     },
                 };
 
+                // Shown while the pointer is over the tile: the live view is otherwise only reachable by
+                // double-click or the context menu.
+                tile.LiveButton = new Button
+                {
+                    Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(8),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x1F, 0x23, 0x2B)),
+                    Visibility = Visibility.Collapsed, ToolTip = "Show this monitor live and control it from here",
+                    Content = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = "\uE890", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12,
+                                VerticalAlignment = VerticalAlignment.Center,
+                            },
+                            new TextBlock { Text = "Live view", FontSize = 12, Margin = new Thickness(6, 0, 0, 0) },
+                        },
+                    },
+                };
+                tile.LiveButton.Click += (_, _) => OpenLiveView(tile.Monitor);
+
                 var grid = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x10, 0x14)) };
                 grid.Children.Add(tile.Preview);
                 grid.Children.Add(tile.Overlay);
                 grid.Children.Add(tile.DropHint);
                 grid.Children.Add(labelBar);
                 grid.Children.Add(tile.ControlBadge);
+                grid.Children.Add(tile.LiveButton);
 
                 tile.Root = new Border
                 {
@@ -379,6 +456,8 @@ namespace ScreenDeck
                     resetItem.IsEnabled = tile.Monitor.CustomName != null;
                     liveItem.IsEnabled = tile.Monitor.DeviceName != _controlDevice;
                 };
+                tile.Root.MouseEnter += (_, _) => UpdateTiles();
+                tile.Root.MouseLeave += (_, _) => UpdateTiles();
                 tile.Root.MouseLeftButtonUp += (_, _) => SelectMonitor(tile.Monitor);
                 tile.Root.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { OpenLiveView(tile.Monitor); e.Handled = true; } };
                 tile.Root.DragEnter += Tile_DragOver;
@@ -426,8 +505,12 @@ namespace ScreenDeck
                 bool selected = t.Monitor.DeviceName == _selectedDevice;
                 bool isControl = t.Monitor.DeviceName == _controlDevice;
                 bool hover = t == _dropHoverTile;
+                bool pointer = t.Root.IsMouseOver && !_isDragging;
                 t.Root.BorderBrush = hover ? (Brush)FindResource("Drop")
-                    : selected ? (Brush)FindResource("Accent") : (Brush)FindResource("Border");
+                    : selected ? (Brush)FindResource("Accent")
+                    : pointer ? (Brush)FindResource("FgDim") : (Brush)FindResource("Border");
+                t.LiveButton.Visibility = pointer && !isControl && t.Root.ActualHeight >= 90
+                    ? Visibility.Visible : Visibility.Collapsed;
                 t.ControlBadge.Visibility = isControl ? Visibility.Visible : Visibility.Collapsed;
                 t.Title.Text = t.Monitor.DisplayName + (t.Monitor.IsPrimary ? " (Primary)" : "");
                 t.Root.ToolTip = $"{t.Monitor.DisplayName} · {t.Monitor.DeviceName.TrimStart('\\', '.')} · {t.Monitor.Description}";
@@ -473,7 +556,7 @@ namespace ScreenDeck
             _suppressComboEvent = false;
             UpdateTiles();
             UpdateList();
-            StatusText.Text = $"Monitor renamed: {m.DisplayName}";
+            SetStatus($"Monitor renamed: {m.DisplayName}");
         }
 
         private void OpenLiveView(MonitorInfo m)
@@ -482,7 +565,7 @@ namespace ScreenDeck
             if (host == null) return;
             if (m.DeviceName == host.DeviceName)
             {
-                StatusText.Text = "The control monitor can't show a live view of itself. Choose another monitor.";
+                SetStatus("The control monitor can't show a live view of itself. Choose another monitor.");
                 return;
             }
 
@@ -499,7 +582,7 @@ namespace ScreenDeck
                 if (!IsHidden) ResumeAfterHidden();
             };
             _liveView.Show();
-            StatusText.Text = $"Live view of {m.DisplayName} · Clicks, drags and scrolling go to that monitor";
+            SetStatus($"Live view of {m.DisplayName} · Clicks, drags and scrolling go to that monitor");
         }
 
         private void SelectMonitor(MonitorInfo m)
@@ -645,7 +728,7 @@ namespace ScreenDeck
             {
                 bool max = MaximizeCheck.IsChecked == true;
                 DemoData.Move(w, target, max);
-                StatusText.Text = $"'{w.Title}' → {target.DisplayName}" + (max ? " (maximized)" : "");
+                SetStatus($"'{w.Title}' → {target.DisplayName}" + (max ? " (maximized)" : ""));
                 RefreshWindows(force: true);
                 _ = CapturePreviewsAsync();
                 return;
@@ -665,7 +748,7 @@ namespace ScreenDeck
             bool maximize = MaximizeCheck.IsChecked == true;
             if (source.Handle == target.Handle && !maximize)
             {
-                StatusText.Text = $"'{w.Title}' is already on {target.DisplayName}.";
+                SetStatus($"'{w.Title}' is already on {target.DisplayName}.");
                 return;
             }
 
@@ -687,13 +770,13 @@ namespace ScreenDeck
                 if (result == MoveResult.Ok) ghost.FadeOut(_settings.FadeDurationMs);
                 else ghost.Close();
             }
-            StatusText.Text = result switch
+            SetStatus(result switch
             {
                 MoveResult.Ok => $"'{w.Title}' → {target.DisplayName}" + (maximized ? " (maximized)" : ""),
                 MoveResult.AccessDenied => $"'{w.Title}' runs as administrator and can't be moved. Run ScreenDeck as administrator.",
                 MoveResult.Gone => "The program has already closed.",
                 _ => $"Couldn't move '{w.Title}'.",
-            };
+            });
 
             // Maximizing activates the moved window; give focus back to the control screen
             // (unless the window was sent to the control monitor itself, where it should stay on top).
@@ -704,6 +787,19 @@ namespace ScreenDeck
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.IsRepeat) return;   // holding a key must not move the window again and again
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                FilterBox.Focus();
+                FilterBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                _ = RefreshNowAsync();
+                e.Handled = true;
+                return;
+            }
             // Leave keys to controls that use them: the monitor name editor, the combo box, the slider.
             if (e.OriginalSource is TextBox or ComboBox or ComboBoxItem or Slider) return;
             if (Keyboard.Modifiers != ModifierKeys.None) return;
@@ -810,12 +906,58 @@ namespace ScreenDeck
             FadeText.Text = ms >= 1000 ? $"{ms / 1000.0:0.##} s" : $"{ms} ms";
         }
 
-        private async void Refresh_Click(object sender, RoutedEventArgs e)
+        private async void Refresh_Click(object sender, RoutedEventArgs e) => await RefreshNowAsync();
+
+        private async Task RefreshNowAsync()
         {
+            WindowManager.ForgetMonitorIds();
             _monitorSignature = "";
+            _statusUntil = default;   // show the fresh summary
             RefreshAll();
             await CapturePreviewsAsync();
-            StatusText.Text = $"{_monitors.Count} monitors, {_windows.Count} programs";
+        }
+
+        // ───────────────────────── Top bar & filter ─────────────────────────
+
+        /// <summary>Puts the options under the title when both don't fit on one line.</summary>
+        private void TopBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!e.WidthChanged && e.PreviousSize.Width > 0) return;
+            AppName.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            VersionText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            OptionsBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double needed = AppName.DesiredSize.Width + VersionText.DesiredSize.Width + 40 + OptionsBar.DesiredSize.Width;
+            bool wrap = TopBar.ActualWidth < needed;
+            if (wrap == _optionsWrapped) return;
+            _optionsWrapped = wrap;
+            Grid.SetRow(OptionsBar, wrap ? 1 : 0);
+            Grid.SetColumn(OptionsBar, wrap ? 0 : 1);
+            Grid.SetColumnSpan(OptionsBar, wrap ? 2 : 1);
+            OptionsBar.HorizontalAlignment = wrap ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            OptionsBar.Margin = wrap ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+        }
+
+        private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (IsLoaded) UpdateList();
+        }
+
+        private void FilterBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                if (FilterBox.Text.Length > 0) FilterBox.Clear();
+                else WindowList.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down || e.Key == Key.Enter)
+            {
+                // To the list: the first program, ready for Enter or 1–9.
+                if (_items.Count == 0) return;
+                WindowList.SelectedItem ??= _items[0];
+                (WindowList.ItemContainerGenerator.ContainerFromItem(WindowList.SelectedItem) as ListBoxItem)?.Focus();
+                e.Handled = true;
+            }
         }
 
         // ───────────────────────── Helpers ─────────────────────────

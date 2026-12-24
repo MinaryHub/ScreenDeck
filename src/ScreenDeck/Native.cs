@@ -310,6 +310,31 @@ namespace ScreenDeck
             return DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
         }
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE_OLD = 19;   // Windows 10 1809–1909
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;       // Windows 10 2004+
+        private const int DWMWA_CAPTION_COLOR = 35;                 // Windows 11
+
+        /// <summary>
+        /// Dark title bar to match the window; on Windows 11 also the caption colour <paramref name="rgb"/> (0xRRGGBB).
+        /// Older Windows versions ignore the attributes they don't know.
+        /// </summary>
+        public static void UseDarkTitleBar(IntPtr hwnd, int rgb)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int on = 1;
+                if (DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int)) != 0)
+                    DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD, ref on, sizeof(int));
+                int colorRef = ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);   // COLORREF is 0x00BBGGRR
+                DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref colorRef, sizeof(int));
+            }
+            catch { }
+        }
+
         public static IntPtr GetWindowIcon(IntPtr hWnd)
         {
             SendMessageTimeout(hWnd, WM_GETICON, (IntPtr)ICON_BIG, IntPtr.Zero, SMTO_ABORTIFHUNG, 50, out IntPtr icon);

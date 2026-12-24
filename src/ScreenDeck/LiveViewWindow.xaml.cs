@@ -45,6 +45,7 @@ namespace ScreenDeck
             if (DemoData.Enabled)
             {
                 Screen.Source = DemoData.Preview(monitor, monitor.Bounds.Width);
+                WaitingText.Visibility = Visibility.Collapsed;
                 FpsText.Text = $"30 fps · {size}";
             }
             else
@@ -105,6 +106,7 @@ namespace ScreenDeck
         private void OnSourceInitialized()
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            Native.UseDarkTitleBar(hwnd, 0x1F232B);
             // No activation on click: the program clicked through this view keeps the keyboard.
             long ex = Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE).ToInt64();
             Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_NOACTIVATE));
@@ -129,6 +131,7 @@ namespace ScreenDeck
             {
                 _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
                 Screen.Source = _bitmap;
+                WaitingText.Visibility = Visibility.Collapsed;
             }
             _bitmap.WritePixels(new Int32Rect(0, 0, width, height), pixels, stride * height, stride);
         }
@@ -136,6 +139,13 @@ namespace ScreenDeck
         // ───────────────────────── Input forwarding ─────────────────────────
 
         private bool Controlling => ControlCheck.IsChecked == true;
+
+        private void ControlCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (Screen == null) return;   // during InitializeComponent
+            Screen.Cursor = Controlling ? Cursors.Hand : Cursors.Arrow;
+            if (!Controlling && _downPoint != null) { _downPoint = null; Screen.ReleaseMouseCapture(); }
+        }
 
         /// <summary>Maps a point on the image (DIPs) to physical screen coordinates on the monitor.</summary>
         private bool TryMap(Point p, out int x, out int y)
