@@ -1,0 +1,42 @@
+# Builds ScreenDeck on Windows, starts it, and captures screenshots so a change can be checked without a
+# Windows PC: demo mode (fictional data) for the UI, and one normal start as a smoke test that fails the
+# run if ScreenDeck exits or writes a crash log. Screenshots are uploaded as the "screenshots" artifact.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build (Release)
+        shell: pwsh
+        run: |
+          dotnet build src/ScreenDeck -c Release -p:KeepBuildNumber=true -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+
+      - name: Demo screenshots
+        shell: pwsh
+        run: ./installer/make-screenshots.ps1 -OutDir "$env:RUNNER_TEMP/shots" -KeepBuildNumber
+
+      - name: Smoke test (normal start)
+        shell: pwsh
+        run: ./installer/smoke-test.ps1 -OutDir "$env:RUNNER_TEMP/shots"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn

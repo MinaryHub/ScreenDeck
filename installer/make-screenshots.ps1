@@ -1,12 +1,15 @@
 # Builds ScreenDeck and captures store screenshots in demo mode (fictional data, nothing from this PC).
 # Output: screenshots\01-main-window.png, 02-live-view.png, 03-monitor-selected.png (1920x1080)
+# -OutDir writes them elsewhere (CI); -KeepBuildNumber builds without bumping BuildNumber.txt.
+param([string]$OutDir, [switch]$KeepBuildNumber)
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\.."
-$out = Join-Path $root 'screenshots'
+$out = if ($OutDir) { $OutDir } else { Join-Path $root 'screenshots' }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 Get-Process ScreenDeck -ErrorAction SilentlyContinue | Stop-Process
-dotnet build "$root\src\ScreenDeck" -c Debug -v q
+$keep = if ($KeepBuildNumber) { '-p:KeepBuildNumber=true' } else { '' }
+dotnet build "$root\src\ScreenDeck" -c Debug -v q $keep
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 $exe = "$root\src\ScreenDeck\bin\Debug\net9.0-windows\ScreenDeck.exe"
 
